@@ -12,18 +12,20 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 /**
  * @title PlantswapFixedPriceSale
- * @notice Sells tokens the PlantSwap foundation collects (its share of pool rewards) at a fixed price set by the
+ * @notice Sells tokens the PlantSwap foundation collects (its share of pool rewards) at a fixed USD price set by the
  * owner, instead of selling them into the liquidity pools. Buyers get zero slippage and, usually, a discount.
+ * Buyers pay with any accepted USD stablecoin (e.g. BUSD, USDT, USDC). Each payment is split between payees
+ * (e.g. 45% foundation, 45% buy-back-and-burn wallet, 10% dev fund) in the same transaction.
  *
  * @dev Design notes:
- * - `saleToken` and `paymentToken` are immutable. To accept another stablecoin, deploy another sale.
- * - The price is set by the owner. There is no oracle, by design.
- * - The contract holds sale tokens only. Payment goes straight from the buyer to `paymentRecipient` during `buy`,
- *   so the contract never holds buyer funds.
- * - Fee-on-transfer and rebasing tokens are not supported: `buy` checks balance deltas and reverts if the buyer
- *   or the recipient does not receive the exact amount.
- * - The sale token must have 18 decimals (`price` is quoted per 1e18 base units). The payment token can have any
- *   number of decimals: `price` is in payment token base units.
+ * - `price` is in USD with 18 decimals per 1 whole sale token. Every accepted stablecoin counts as exactly 1 USD.
+ *   There is no oracle, by design: if a stablecoin depegs, the owner disables it.
+ * - `saleToken` is immutable. The owner manages the stablecoin allowlist: a buyer chooses which stablecoin to pay
+ *   with, so a bad allowlist entry can only shortchange the foundation, never a buyer.
+ * - The contract holds sale tokens only. Payments are pulled and paid out to the payees within the same `buy`.
+ * - Fee-on-transfer and rebasing tokens are not supported: `buy` checks balance deltas and reverts.
+ * - The sale token must have 18 decimals. Payment tokens can have 0 to 18 decimals.
+ * - `buy`, `quote` and `paymentToken` use the default payment token; `buyWith` and `quoteIn` take any accepted one.
  * - The contract starts paused. The owner funds it with sale tokens, then calls `unpause`.
  */
 contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
@@ -33,21 +35,52 @@ contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
     uint256 public constant ONE_TOKEN = 1e18;
     /// @notice Basis points denominator.
     uint256 public constant BPS = 10_000;
+    /// @notice Maximum number of payment tokens ever listed.
+    uint256 public constant MAX_PAYMENT_TOKENS = 10;
+    /// @notice Maximum number of payees.
+    uint256 public constant MAX_PAYEES = 5;
+
+    struct PaymentTokenInfo {
+        bool listed;
+        bool enabled;
+        uint8 decimals;
+    }
+
+    struct Payee {
+        address account;
+        uint16 bps;
+    }
+
+    /// @notice Initial settings.
+    struct Config {
+        IERC20 saleToken;
+        address owner;
+        /// USD (18 decimals) per 1 whole sale token.
+        uint256 price;
+        /// Price floor, 0 = none.
+        uint256 minPrice;
+        /// Largest price increase per `setPrice` call, in bps. 0 = no limit.
+        uint256 maxPriceIncreaseBps;
+        /// Minimum seconds between two price increases.
+        uint256 priceIncreaseCooldown;
+        /// Accepted stablecoins; the first one is the default.
+        IERC20[] paymentTokens;
+        /// Payees and their share in bps (sum 10 000); the first one receives the rounding remainder.
+        Payee[] payees;
+    }
 
     /// @notice Token being sold (e.g. PLANT).
     IERC20 public immutable saleToken;
-    /// @notice Token received as payment (e.g. BUSD).
-    IERC20 public immutable paymentToken;
     /// @notice Largest price increase allowed by one `setPrice` call, in basis points. 0 = no limit.
     uint256 public immutable maxPriceIncreaseBps;
     /// @notice Minimum time between two price increases, in seconds. Price decreases are never delayed.
     uint256 public immutable priceIncreaseCooldown;
 
-    /// @notice Payment token base units per 1 whole sale token.
+    /// @notice USD (18 decimals) per 1 whole sale token.
     uint256 public price;
-    /// @notice Floor under `price`, guards against a fat-fingered or malicious price. 0 = no floor.
+    /// @notice Floor under `price`, guards against a fat-fingered price. 0 = no floor.
     uint256 public minPrice;
-    /// @notice Maximum sale tokens per `buy` call. 0 = no limit.
+    /// @notice Maximum sale tokens per buy. 0 = no limit.
     uint256 public maxPerPurchase;
     /// @notice Maximum sale tokens one address can buy over the whole sale. 0 = no limit.
     /// @dev Only slows down whales and bots: one person can use many addresses.
@@ -62,31 +95,42 @@ contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
     uint64 public endTime;
     /// @notice Timestamp of the last price increase.
     uint64 public lastPriceIncrease;
-    /// @notice Address receiving the payment tokens (the foundation treasury).
-    address public paymentRecipient;
+    /// @notice Default payment token, used by `buy` and `quote`.
+    IERC20 public paymentToken;
+    /// @notice Listing status and decimals of each payment token.
+    mapping(IERC20 token => PaymentTokenInfo info) public paymentTokenInfo;
     /// @notice Sale tokens bought by each address.
     mapping(address buyer => uint256 amount) public purchased;
 
-    /// @notice Emitted on every purchase.
-    event Purchased(address indexed buyer, uint256 tokenAmount, uint256 paid);
+    IERC20[] private _paymentTokens;
+    Payee[] private _payees;
+
+    event Purchased(address indexed buyer, address indexed paymentToken, uint256 tokenAmount, uint256 paid);
     event PriceUpdated(uint256 oldPrice, uint256 newPrice);
     event MinPriceUpdated(uint256 minPrice);
     event MaxPerPurchaseUpdated(uint256 maxPerPurchase);
     event MaxPerWalletUpdated(uint256 maxPerWallet);
     event SaleCapUpdated(uint256 saleCap);
     event SaleWindowUpdated(uint64 startTime, uint64 endTime);
-    event PaymentRecipientUpdated(address indexed paymentRecipient);
+    event PaymentTokenAdded(address indexed token, uint8 decimals);
+    event PaymentTokenEnabled(address indexed token, bool enabled);
+    event DefaultPaymentTokenUpdated(address indexed token);
+    event PayeesUpdated(address[] accounts, uint16[] bps);
     event UnsoldWithdrawn(address indexed to, uint256 amount);
     event TokensRescued(address indexed token, address indexed to, uint256 amount);
 
     error ZeroAddress();
-    error SameToken();
     error UnsupportedDecimals(uint8 decimals);
     error InvalidPrice();
     error PriceBelowMin(uint256 price, uint256 minPrice);
     error PriceIncreaseTooLarge(uint256 newPrice, uint256 maxAllowed);
     error PriceIncreaseTooSoon(uint256 availableAt);
     error InvalidWindow();
+    error InvalidPaymentToken(address token);
+    error PaymentTokenAlreadyListed(address token);
+    error TooManyPaymentTokens();
+    error PaymentTokenNotAccepted(address token);
+    error InvalidPayees();
     error SaleClosed();
     error ZeroAmount();
     error ExceedsMaxPerPurchase(uint256 amount, uint256 maxPerPurchase);
@@ -97,47 +141,29 @@ contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
     error UseWithdrawUnsold();
     error RenounceDisabled();
 
-    /**
-     * @param saleToken_ Token to sell, must have 18 decimals.
-     * @param paymentToken_ Stablecoin to receive.
-     * @param owner_ Admin, should be the foundation multisig.
-     * @param paymentRecipient_ Receives the payment tokens.
-     * @param price_ Initial price, in payment token base units per 1 whole sale token.
-     * @param minPrice_ Initial price floor (0 = none).
-     * @param maxPriceIncreaseBps_ Largest price increase per `setPrice` call, in bps (0 = no limit).
-     * @param priceIncreaseCooldown_ Minimum seconds between two price increases (0 = none).
-     */
-    constructor(
-        IERC20 saleToken_,
-        IERC20 paymentToken_,
-        address owner_,
-        address paymentRecipient_,
-        uint256 price_,
-        uint256 minPrice_,
-        uint256 maxPriceIncreaseBps_,
-        uint256 priceIncreaseCooldown_
-    ) Ownable(owner_) {
-        if (address(saleToken_) == address(0) || address(paymentToken_) == address(0)) {
-            revert ZeroAddress();
-        }
-        if (paymentRecipient_ == address(0)) revert ZeroAddress();
-        if (address(saleToken_) == address(paymentToken_)) revert SameToken();
-        uint8 decimals = IERC20Metadata(address(saleToken_)).decimals();
+    constructor(Config memory config) Ownable(config.owner) {
+        if (address(config.saleToken) == address(0)) revert ZeroAddress();
+        uint8 decimals = IERC20Metadata(address(config.saleToken)).decimals();
         if (decimals != 18) revert UnsupportedDecimals(decimals);
-        if (price_ == 0) revert InvalidPrice();
-        if (price_ < minPrice_) revert PriceBelowMin(price_, minPrice_);
+        if (config.price == 0) revert InvalidPrice();
+        if (config.price < config.minPrice) revert PriceBelowMin(config.price, config.minPrice);
+        if (config.paymentTokens.length == 0) revert InvalidPaymentToken(address(0));
 
-        saleToken = saleToken_;
-        paymentToken = paymentToken_;
-        maxPriceIncreaseBps = maxPriceIncreaseBps_;
-        priceIncreaseCooldown = priceIncreaseCooldown_;
-        price = price_;
-        minPrice = minPrice_;
-        paymentRecipient = paymentRecipient_;
+        saleToken = config.saleToken;
+        maxPriceIncreaseBps = config.maxPriceIncreaseBps;
+        priceIncreaseCooldown = config.priceIncreaseCooldown;
+        price = config.price;
+        minPrice = config.minPrice;
+        emit PriceUpdated(0, config.price);
+        emit MinPriceUpdated(config.minPrice);
 
-        emit PriceUpdated(0, price_);
-        emit MinPriceUpdated(minPrice_);
-        emit PaymentRecipientUpdated(paymentRecipient_);
+        for (uint256 i; i < config.paymentTokens.length; ++i) {
+            _addPaymentToken(config.paymentTokens[i]);
+        }
+        paymentToken = config.paymentTokens[0];
+        emit DefaultPaymentTokenUpdated(address(config.paymentTokens[0]));
+
+        _setPayees(config.payees);
 
         // Nothing can be bought until the owner has funded the sale and opened it.
         _pause();
@@ -155,14 +181,23 @@ contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
         return Math.min(balance, capLeft);
     }
 
-    /// @notice True when a purchase can go through: not paused, inside the sale window and not sold out.
-    function saleOpen() public view returns (bool) {
-        return !paused() && _inWindow() && tokensRemaining() > 0;
+    /// @notice True when a purchase with the default payment token can go through: not paused, inside the sale
+    /// window, not sold out and the default payment token enabled.
+    function saleOpen() external view returns (bool) {
+        return _isOpen() && paymentTokenInfo[paymentToken].enabled;
     }
 
-    /// @notice Exact payment token cost of `tokenAmount` sale tokens, rounded up.
-    function quote(uint256 tokenAmount) public view returns (uint256) {
-        return Math.mulDiv(tokenAmount, price, ONE_TOKEN, Math.Rounding.Ceil);
+    /// @notice Exact cost of `tokenAmount` sale tokens in the default payment token, rounded up.
+    function quote(uint256 tokenAmount) external view returns (uint256) {
+        return quoteIn(paymentToken, tokenAmount);
+    }
+
+    /// @notice Exact cost of `tokenAmount` sale tokens in `token` base units, rounded up.
+    function quoteIn(IERC20 token, uint256 tokenAmount) public view returns (uint256) {
+        PaymentTokenInfo memory info = paymentTokenInfo[token];
+        if (!info.listed) revert PaymentTokenNotAccepted(address(token));
+        // tokenAmount (1e18) * price (USD 1e18) / 1e36 * 10^decimals
+        return Math.mulDiv(tokenAmount, price, ONE_TOKEN * 10 ** (18 - info.decimals), Math.Rounding.Ceil);
     }
 
     /// @notice Sale tokens `buyer` can still buy under `maxPerWallet` (type(uint256).max when there is no limit).
@@ -172,26 +207,47 @@ contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
         return maxPerWallet > bought ? maxPerWallet - bought : 0;
     }
 
+    /// @notice Every listed payment token and whether it is accepted now.
+    function paymentTokens() external view returns (IERC20[] memory tokens, bool[] memory enabled) {
+        tokens = _paymentTokens;
+        enabled = new bool[](tokens.length);
+        for (uint256 i; i < tokens.length; ++i) {
+            enabled[i] = paymentTokenInfo[tokens[i]].enabled;
+        }
+    }
+
+    /// @notice Where payments go and each share in bps. The first payee receives the rounding remainder.
+    function payees() external view returns (address[] memory accounts, uint16[] memory bps) {
+        uint256 n = _payees.length;
+        accounts = new address[](n);
+        bps = new uint16[](n);
+        for (uint256 i; i < n; ++i) {
+            accounts[i] = _payees[i].account;
+            bps[i] = _payees[i].bps;
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
     // Buy
     // ---------------------------------------------------------------------------------------------------------------
 
     /**
-     * @notice Buys `tokenAmount` sale tokens for `quote(tokenAmount)` payment tokens.
-     * @dev Approve the sale for exactly `quote(tokenAmount)`: if the price goes up before the transaction is mined,
-     * the transfer fails instead of charging more. `buyWithMaxCost` makes that limit explicit.
+     * @notice Buys `tokenAmount` sale tokens for `quote(tokenAmount)` of the default payment token.
+     * @dev Approve exactly the quote: if the price goes up before the transaction is mined, the transfer fails
+     * instead of charging more. `buyWith` makes that limit explicit.
      */
     function buy(uint256 tokenAmount) external nonReentrant {
-        _buy(tokenAmount, type(uint256).max);
+        _buy(paymentToken, tokenAmount, type(uint256).max);
     }
 
-    /// @notice Same as `buy`, but reverts if the cost is above `maxCost`.
-    function buyWithMaxCost(uint256 tokenAmount, uint256 maxCost) external nonReentrant {
-        _buy(tokenAmount, maxCost);
+    /// @notice Buys `tokenAmount` sale tokens paying with `token`, reverting if the cost is above `maxCost`.
+    function buyWith(IERC20 token, uint256 tokenAmount, uint256 maxCost) external nonReentrant {
+        _buy(token, tokenAmount, maxCost);
     }
 
-    function _buy(uint256 tokenAmount, uint256 maxCost) private {
-        if (paused() || !_inWindow()) revert SaleClosed();
+    function _buy(IERC20 token, uint256 tokenAmount, uint256 maxCost) private {
+        if (!_isOpenWindow()) revert SaleClosed();
+        if (!paymentTokenInfo[token].enabled) revert PaymentTokenNotAccepted(address(token));
         if (tokenAmount == 0) revert ZeroAmount();
         if (maxPerPurchase != 0 && tokenAmount > maxPerPurchase) {
             revert ExceedsMaxPerPurchase(tokenAmount, maxPerPurchase);
@@ -201,26 +257,38 @@ contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
         uint256 walletLeft = remainingForWallet(msg.sender);
         if (tokenAmount > walletLeft) revert ExceedsMaxPerWallet(tokenAmount, walletLeft);
 
-        uint256 cost = quote(tokenAmount);
+        uint256 cost = quoteIn(token, tokenAmount);
         if (cost > maxCost) revert CostAboveMax(cost, maxCost);
 
         // Effects
         totalSold += tokenAmount;
         purchased[msg.sender] += tokenAmount;
 
-        // Interactions: payment goes straight to the recipient, the contract never holds buyer funds.
-        address recipient = paymentRecipient;
-        uint256 recipientBefore = paymentToken.balanceOf(recipient);
-        paymentToken.safeTransferFrom(msg.sender, recipient, cost);
-        if (recipient != msg.sender && paymentToken.balanceOf(recipient) - recipientBefore != cost) {
-            revert TransferAmountMismatch();
-        }
+        // Interactions: pull the payment, pay it out to the payees, send the sale tokens.
+        uint256 before = token.balanceOf(address(this));
+        token.safeTransferFrom(msg.sender, address(this), cost);
+        if (token.balanceOf(address(this)) - before != cost) revert TransferAmountMismatch();
+        _payOut(token, cost);
 
         uint256 buyerBefore = saleToken.balanceOf(msg.sender);
         saleToken.safeTransfer(msg.sender, tokenAmount);
         if (saleToken.balanceOf(msg.sender) - buyerBefore != tokenAmount) revert TransferAmountMismatch();
 
-        emit Purchased(msg.sender, tokenAmount, cost);
+        emit Purchased(msg.sender, address(token), tokenAmount, cost);
+    }
+
+    /// @dev Splits `amount` between the payees by bps; the first payee gets what rounding leaves.
+    function _payOut(IERC20 token, uint256 amount) private {
+        uint256 n = _payees.length;
+        uint256 left = amount;
+        for (uint256 i = 1; i < n; ++i) {
+            uint256 share = (amount * _payees[i].bps) / BPS;
+            if (share != 0) {
+                left -= share;
+                token.safeTransfer(_payees[i].account, share);
+            }
+        }
+        if (left != 0) token.safeTransfer(_payees[0].account, left);
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -228,7 +296,7 @@ contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
     // ---------------------------------------------------------------------------------------------------------------
 
     /**
-     * @notice Sets the price, in payment token base units per 1 whole sale token.
+     * @notice Sets the price, in USD (18 decimals) per 1 whole sale token.
      * @dev Decreases apply at once. Increases are limited to `maxPriceIncreaseBps` per call and one per
      * `priceIncreaseCooldown`, so buyers cannot be surprised by a sudden jump; pause the sale to stop it at once.
      */
@@ -256,7 +324,7 @@ contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
         emit MinPriceUpdated(newMinPrice);
     }
 
-    /// @notice Sets the maximum sale tokens per `buy` call (0 = no limit).
+    /// @notice Sets the maximum sale tokens per buy (0 = no limit).
     function setMaxPerPurchase(uint256 newMaxPerPurchase) external onlyOwner {
         maxPerPurchase = newMaxPerPurchase;
         emit MaxPerPurchaseUpdated(newMaxPerPurchase);
@@ -282,11 +350,29 @@ contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
         emit SaleWindowUpdated(start, end);
     }
 
-    /// @notice Sets where payment tokens are sent.
-    function setPaymentRecipient(address newRecipient) external onlyOwner {
-        if (newRecipient == address(0)) revert ZeroAddress();
-        paymentRecipient = newRecipient;
-        emit PaymentRecipientUpdated(newRecipient);
+    /// @notice Accepts a new USD stablecoin as payment. Only add tokens worth 1 USD, without transfer fees.
+    function addPaymentToken(IERC20 token) external onlyOwner {
+        _addPaymentToken(token);
+    }
+
+    /// @notice Turns a listed payment token on or off (e.g. off when it depegs).
+    function setPaymentTokenEnabled(IERC20 token, bool enabled) external onlyOwner {
+        if (!paymentTokenInfo[token].listed) revert PaymentTokenNotAccepted(address(token));
+        paymentTokenInfo[token].enabled = enabled;
+        emit PaymentTokenEnabled(address(token), enabled);
+    }
+
+    /// @notice Sets the payment token used by `buy` and `quote`. It must be enabled.
+    function setDefaultPaymentToken(IERC20 token) external onlyOwner {
+        if (!paymentTokenInfo[token].enabled) revert PaymentTokenNotAccepted(address(token));
+        paymentToken = token;
+        emit DefaultPaymentTokenUpdated(address(token));
+    }
+
+    /// @notice Sets where payments go. Shares are in bps and must sum to 10 000; the first payee also receives
+    /// the rounding remainder.
+    function setPayees(Payee[] calldata newPayees) external onlyOwner {
+        _setPayees(newPayees);
     }
 
     /// @notice Stops all purchases.
@@ -307,7 +393,7 @@ contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
     }
 
     /// @notice Recovers any token sent here by mistake. The sale token goes through `withdrawUnsold`.
-    /// @dev The contract never holds buyer funds (payments are forwarded during `buy`), so nothing here can move them.
+    /// @dev Payments never stay in the contract after a buy, so nothing here can move buyer funds.
     function rescueTokens(IERC20 token, address to, uint256 amount) external onlyOwner {
         if (token == saleToken) revert UseWithdrawUnsold();
         if (to == address(0)) revert ZeroAddress();
@@ -320,7 +406,47 @@ contract PlantswapFixedPriceSale is Ownable2Step, Pausable, ReentrancyGuard {
         revert RenounceDisabled();
     }
 
-    function _inWindow() private view returns (bool) {
+    // ---------------------------------------------------------------------------------------------------------------
+    // Internal
+    // ---------------------------------------------------------------------------------------------------------------
+
+    function _addPaymentToken(IERC20 token) private {
+        if (address(token) == address(0) || token == saleToken) revert InvalidPaymentToken(address(token));
+        if (paymentTokenInfo[token].listed) revert PaymentTokenAlreadyListed(address(token));
+        if (_paymentTokens.length >= MAX_PAYMENT_TOKENS) revert TooManyPaymentTokens();
+        uint8 decimals = IERC20Metadata(address(token)).decimals();
+        if (decimals > 18) revert UnsupportedDecimals(decimals);
+        paymentTokenInfo[token] = PaymentTokenInfo({listed: true, enabled: true, decimals: decimals});
+        _paymentTokens.push(token);
+        emit PaymentTokenAdded(address(token), decimals);
+        emit PaymentTokenEnabled(address(token), true);
+    }
+
+    function _setPayees(Payee[] memory newPayees) private {
+        uint256 n = newPayees.length;
+        if (n == 0 || n > MAX_PAYEES) revert InvalidPayees();
+        delete _payees;
+        address[] memory accounts = new address[](n);
+        uint16[] memory shares = new uint16[](n);
+        uint256 total;
+        for (uint256 i; i < n; ++i) {
+            if (newPayees[i].account == address(0)) revert ZeroAddress();
+            if (newPayees[i].bps == 0) revert InvalidPayees();
+            total += newPayees[i].bps;
+            _payees.push(newPayees[i]);
+            accounts[i] = newPayees[i].account;
+            shares[i] = newPayees[i].bps;
+        }
+        if (total != BPS) revert InvalidPayees();
+        emit PayeesUpdated(accounts, shares);
+    }
+
+    function _isOpen() private view returns (bool) {
+        return _isOpenWindow() && tokensRemaining() > 0;
+    }
+
+    function _isOpenWindow() private view returns (bool) {
+        if (paused()) return false;
         if (startTime != 0 && block.timestamp < startTime) return false;
         if (endTime != 0 && block.timestamp >= endTime) return false;
         return true;
