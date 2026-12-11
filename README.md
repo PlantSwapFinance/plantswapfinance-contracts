@@ -23,20 +23,27 @@ https://plantswap.finance. Feel free to read the code. More details coming soon.
 
 ### PlantSwap Binance Smart Chain Address
 
-- 🌱 Main - PlantSwap.finance
+- 🌱 Main - PlantSwap.finance (owner of the fixed price sale)
         https://bscscan.com/address/0x54195fd92Ce010B4273A5948A1061b40Dd944De4
-- 🌲 The PlantSwap Development Fund
+- 🌲 The PlantSwap Development Fund (foundation, receives 45% of the fixed price sale)
         https://bscscan.com/address/0xcab64A8d400FD7d9F563292E6135285FD9E54980
 - 🔥 Address use to burn token
         https://bscscan.com/address/0x58915bDC4E89db019849C7f43841f0AeCd1DcfC0
 - 🌲 Address use for contribution to nonprofits
         https://bscscan.com/address/0x3c9EB506C8Eaa64bA5f274B5188ae64Ce0c364A5
-- Address use for buy back and burn (Vertical Garden)
+- Address use for buy back and burn (Vertical Garden, and 45% of the fixed price sale)
         https://bscscan.com/address/0xE5EA440fF25472B09BA31371BF154ed05f1d0182
-- 💸 Address use for operating expanse
+- 💸 Address use for operating expanse (receives 10% of the fixed price sale)
         https://bscscan.com/address/0x48Ed3104659C4ae85Ca655Bb37B1E6737ADc67B3
 - 💻 Address use for test and dev
         https://bscscan.com/address/0xb57f4678fc7b6dC1b0ef174994f7E47E2Ee04B4C
+
+### Foundation fixed price sale
+
+Sells the PLANT the foundation collects at a fixed USD price, paid in BUSD, USDT or USDC. Proceeds: 45% foundation,
+45% buy back and burn, 10% operating expenses. Source, tests and playbook in [fixed-price-sale/](fixed-price-sale/README.md).
+
+- PlantswapFixedPriceSale: not deployed yet
 
 ### VerticalGarden (Beta)
 - Vertical Garden Beta 1.0 Stake:Cake Earn:Cake+Plant 0xBCb7b63B90459D536200Eb73f5b4D746da52A411 (public beta)
