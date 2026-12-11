@@ -40,7 +40,10 @@ https://plantswap.finance. Feel free to read the code. More details coming soon.
 
 ### Fixed Price Sale
 
-Foundation sale of PLANT at a fixed price, paid in stablecoins. See [fixed-price-sale/](fixed-price-sale/README.md). Not deployed yet.
+Sells the PLANT the foundation collects at a fixed USD price, paid in stablecoins. Proceeds: 45% foundation,
+45% buy back and burn, 10% operating expenses. Source, tests and playbook in [fixed-price-sale/](fixed-price-sale/README.md).
+
+- PlantswapFixedPriceSale: not deployed yet
 
 ### VerticalGarden (Beta)
 - Vertical Garden Beta 1.0 Stake:Cake Earn:Cake+Plant 0xBCb7b63B90459D536200Eb73f5b4D746da52A411 (public beta)
