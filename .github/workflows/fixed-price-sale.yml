@@ -1,0 +1,26 @@
+name: fixed-price-sale
+
+on:
+  pull_request:
+    paths: ["fixed-price-sale/**", ".github/workflows/fixed-price-sale.yml"]
+  push:
+    branches: [main]
+    paths: ["fixed-price-sale/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fixed-price-sale
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+      - run: forge fmt --check
+      - run: forge build --sizes
+      - run: forge test -vvv

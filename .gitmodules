@@ -1,0 +1,6 @@
+[submodule "fixed-price-sale/lib/forge-std"]
+	path = fixed-price-sale/lib/forge-std
+	url = https://github.com/foundry-rs/forge-std
+[submodule "fixed-price-sale/lib/openzeppelin-contracts"]
+	path = fixed-price-sale/lib/openzeppelin-contracts
+	url = https://github.com/OpenZeppelin/openzeppelin-contracts
