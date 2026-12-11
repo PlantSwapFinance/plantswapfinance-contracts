@@ -38,6 +38,10 @@ https://plantswap.finance. Feel free to read the code. More details coming soon.
 - 💻 Address use for test and dev
         https://bscscan.com/address/0xb57f4678fc7b6dC1b0ef174994f7E47E2Ee04B4C
 
+### Fixed Price Sale
+
+Foundation sale of PLANT at a fixed price, paid in stablecoins. See [fixed-price-sale/](fixed-price-sale/README.md). Not deployed yet.
+
 ### VerticalGarden (Beta)
 - Vertical Garden Beta 1.0 Stake:Cake Earn:Cake+Plant 0xBCb7b63B90459D536200Eb73f5b4D746da52A411 (public beta)
 - Vertical Garden Beta 1.0 Stake:Cake Earn:Oddz+Plant 0x32121B2a1eD671dd0F1FC28Fffb5F1500b08A327 (public beta)
