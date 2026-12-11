@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ["fixed-price-sale/**", ".github/workflows/fixed-price-sale.yml"]
   push:
-    branches: [master]
+    branches: [main]
     paths: ["fixed-price-sale/**"]
 
 permissions:
