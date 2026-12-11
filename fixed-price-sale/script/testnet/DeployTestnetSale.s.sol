@@ -12,7 +12,7 @@ import {FaucetToken} from "./FaucetToken.sol";
  * owner, funds it with 1 000 000 tPLANT and opens it.
  *
  * Environment (all optional):
- *   FOUNDATION, BUYBACK, DEV_FUND   payees, default: the broadcaster for all three
+ *   FOUNDATION, BUYBACK, OPERATING   payees, default: the broadcaster for all three
  *   PRICE                           default 0.02 USD (20000000000000000)
  *
  * forge script script/testnet/DeployTestnetSale.s.sol --rpc-url bsc_testnet --account <keystore> --broadcast --verify
@@ -42,7 +42,7 @@ contract DeployTestnetSale is Script {
         c.payees = new Sale.Payee[](3);
         c.payees[0] = Sale.Payee(vm.envOr("FOUNDATION", me), 4_500);
         c.payees[1] = Sale.Payee(vm.envOr("BUYBACK", me), 4_500);
-        c.payees[2] = Sale.Payee(vm.envOr("DEV_FUND", me), 1_000);
+        c.payees[2] = Sale.Payee(vm.envOr("OPERATING", me), 1_000);
 
         Sale sale = new Sale(c);
         plant.mintOnce(address(sale), STOCK);

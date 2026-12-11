@@ -3,7 +3,7 @@
 `src/PlantswapFixedPriceSale.sol` sells the tokens the foundation collects from its share of pool rewards (PLANT) at
 a fixed USD price, paid in stablecoins (BUSD, USDT, USDC), instead of selling them into the liquidity pools. Buyers get
 zero slippage and usually a discount, and the pools see no sell pressure. Proceeds are split 45% foundation, 45% buy
-back and burn, 10% dev fund. The frontend is the `/foundation/buy` page of `plantswap-app`.
+back and burn, 10% operating expenses. The frontend is the `/foundation/buy` page of `plantswap-app`.
 
 Foundry project, separate from the legacy 0.6 contracts at the root of this repository.
 
@@ -25,9 +25,11 @@ forge test
 
   | Payee | Share | Purpose |
   | --- | --- | --- |
-  | Foundation | 45% | foundation treasury (also gets the rounding remainder, at most a few wei) |
-  | Buy back and burn wallet | 45% | buys PLANT at market price and burns it |
-  | Dev fund | 10% | development fund |
+  | Foundation | 45% | `0xcab64A8d400FD7d9F563292E6135285FD9E54980` (also gets the rounding remainder, at most a few wei) |
+  | Buy back and burn | 45% | `0xE5EA440fF25472B09BA31371BF154ed05f1d0182`, buys PLANT at market price and burns it (same wallet as Vertical Garden) |
+  | Operating expenses | 10% | `0x48Ed3104659C4ae85Ca655Bb37B1E6737ADc67B3` |
+
+  The owner (admin) is the main PlantSwap.finance wallet `0x54195fd92Ce010B4273A5948A1061b40Dd944De4`.
 
   The contract never keeps stablecoins: the payment is pulled from the buyer and paid out in the same transaction.
 - `quote` rounds up, so the foundation is never short-changed.
@@ -54,14 +56,14 @@ forge test
 
 ## Running the sale (foundation playbook)
 
-The owner is the foundation multisig. Every call below is a multisig transaction on the sale contract.
+The owner is the main PlantSwap.finance wallet (`0x54195fd92Ce010B4273A5948A1061b40Dd944De4`). Every call below is a transaction from it on the sale contract.
 
 1. **Top up**: transfer PLANT to the sale contract address. That is all: `tokensRemaining()` is its balance
    (limited by `saleCap` if set). No approval or function call needed.
 2. **Open / close**: the contract is deployed paused. `unpause()` opens it, `pause()` closes it.
 3. **Set the price**: `setPrice(newPrice)` in USD with 18 decimals per PLANT (0.0087 USD = `8700000000000000`). Check it with `quote(1e18)`.
 4. **Take tokens back**: `withdrawUnsold(to, amount)`.
-5. **Change where payments go**: `setPayees([(foundation, 4500), (buyback, 4500), (devFund, 1000)])`, shares in bps
+5. **Change where payments go**: `setPayees([(foundation, 4500), (buyback, 4500), (operating, 1000)])`, shares in bps
    summing to 10 000, at most 5 payees. Only affects future purchases.
 6. **Stablecoins**: `addPaymentToken(token)` (only 1 USD stablecoins without transfer fees, at most 10 ever),
    `setPaymentTokenEnabled(token, false)` to stop one (e.g. it depegs: until then buyers can pay with the cheaper
@@ -99,29 +101,25 @@ Then:
 2. Mint test stablecoins to a test wallet from BscScan (`mint` on tBUSD / tUSDT / tUSDC).
 3. On `/foundation/buy` (testnet): check price, remaining, cost and discount display, approve + buy, the 45/45/10 split
    on BscScan, the per-purchase / per-wallet errors, pause and unpause, a price change, sold out (`withdrawUnsold`).
-4. Rehearse the multisig flow: `transferOwnership(multisig)` then `acceptOwnership()` from the multisig.
+4. Rehearse an ownership move: `transferOwnership(newOwner)` then `acceptOwnership()` from the new owner.
 
 The market price is undefined on testnet (no PLANT pair there), so the discount line shows `-`.
 
 ### 2. Mainnet (BSC, 56)
 
-The deployer only pays gas: it sets the multisig as owner directly. Simulate first (no `--broadcast`), then deploy:
+The deployer only pays gas: the script sets the owner directly. The PlantSwap addresses are in the script (PLANT;
+BUSD, USDT (BSC-USD), USDC (Binance-Peg), BUSD the default; owner, foundation, buy back and burn, operating expenses
+as above), so only the price is needed. Each address can be overridden with an env var (see the script header).
+Simulate first (no `--broadcast`), then deploy:
 
 ```sh
 export BSC_RPC_URL=https://bsc-dataseed.bnbchain.org BSCSCAN_API_KEY=...
-export SALE_TOKEN=0x58BA5Bd8872ec18BD360a9592149daed2fC57c69 \
-  PAYMENT_TOKENS=0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56,0x55d398326f99059fF775485246999027B3197955,0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d \
-  OWNER=<foundation multisig> FOUNDATION=<foundation treasury> BUYBACK=<buy back and burn wallet> DEV_FUND=<dev fund> \
-  PRICE=<USD 1e18 per PLANT> MIN_PRICE=<floor>
+export PRICE=<USD 1e18 per PLANT> MIN_PRICE=<floor>
 forge script script/DeployFixedPriceSale.s.sol --rpc-url bsc                                      # simulate
 forge script script/DeployFixedPriceSale.s.sol --rpc-url bsc --account <keystore> --broadcast --verify
 ```
 
-Payment tokens above: BUSD, USDT (BSC-USD), USDC (Binance-Peg); the first is the default. Candidate payees from the
-contracts README: buy back and burn `0xE5EA440fF25472B09BA31371BF154ed05f1d0182`, dev fund
-`0xcab64A8d400FD7d9F563292E6135285FD9E54980`; confirm them and the foundation treasury before deploying.
-
-After deploy: the multisig sends PLANT to the sale and calls `unpause()`; set the address for chain 56 in
+After deploy: the owner wallet sends PLANT to the sale and calls `unpause()`; set the address for chain 56 in
 `plantswap-app`. The ABI is exported to `../abi/plantswapFixedPriceSale.json`.
 
 ## Addresses

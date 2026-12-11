@@ -18,7 +18,7 @@ contract PlantswapFixedPriceSaleTest is Test {
     address owner = makeAddr("owner");
     address foundation = makeAddr("foundation");
     address buyback = makeAddr("buyback");
-    address devFund = makeAddr("devFund");
+    address operating = makeAddr("operating");
     address alice = makeAddr("alice");
     address bob = makeAddr("bob");
 
@@ -64,7 +64,7 @@ contract PlantswapFixedPriceSaleTest is Test {
         p = new Sale.Payee[](3);
         p[0] = Sale.Payee(foundation, 4_500);
         p[1] = Sale.Payee(buyback, 4_500);
-        p[2] = Sale.Payee(devFund, 1_000);
+        p[2] = Sale.Payee(operating, 1_000);
     }
 
     function _config(IERC20 saleToken, IERC20[] memory payTokens, uint256 price, uint256 bps, uint256 cooldown)
@@ -98,7 +98,7 @@ contract PlantswapFixedPriceSaleTest is Test {
     }
 
     function _received(MockERC20 token) internal view returns (uint256) {
-        return token.balanceOf(foundation) + token.balanceOf(buyback) + token.balanceOf(devFund);
+        return token.balanceOf(foundation) + token.balanceOf(buyback) + token.balanceOf(operating);
     }
 
     // ------------------------------------------------------------------ deployment
@@ -122,7 +122,7 @@ contract PlantswapFixedPriceSaleTest is Test {
         assertEq(accounts.length, 3);
         assertEq(accounts[0], foundation);
         assertEq(accounts[1], buyback);
-        assertEq(accounts[2], devFund);
+        assertEq(accounts[2], operating);
         assertEq(bps[0], 4_500);
         assertEq(bps[1], 4_500);
         assertEq(bps[2], 1_000);
@@ -234,7 +234,7 @@ contract PlantswapFixedPriceSaleTest is Test {
         assertEq(plant.balanceOf(alice), amount);
         assertEq(busd.balanceOf(foundation), 9e18, "45% foundation");
         assertEq(busd.balanceOf(buyback), 9e18, "45% buy back and burn");
-        assertEq(busd.balanceOf(devFund), 2e18, "10% dev fund");
+        assertEq(busd.balanceOf(operating), 2e18, "10% operating expenses");
         assertEq(busd.balanceOf(address(sale)), 0, "payment is paid out, never held");
         assertEq(sale.tokensRemaining(), STOCK - amount);
         assertEq(sale.totalSold(), amount);
@@ -245,7 +245,7 @@ contract PlantswapFixedPriceSaleTest is Test {
         // 501 wei of PLANT at 0.02 = 10.02 -> 11 wei; 45% = 4.95 -> 4, 10% = 1.1 -> 1; foundation gets 11 - 4 - 1 = 6
         _buy(alice, 501);
         assertEq(busd.balanceOf(buyback), 4);
-        assertEq(busd.balanceOf(devFund), 1);
+        assertEq(busd.balanceOf(operating), 1);
         assertEq(busd.balanceOf(foundation), 6);
         assertEq(_received(busd), 11);
     }
@@ -338,12 +338,12 @@ contract PlantswapFixedPriceSaleTest is Test {
     function test_SetPayees() public {
         Sale.Payee[] memory p = new Sale.Payee[](2);
         p[0] = Sale.Payee(foundation, 7_000);
-        p[1] = Sale.Payee(devFund, 3_000);
+        p[1] = Sale.Payee(operating, 3_000);
         vm.prank(owner);
         sale.setPayees(p);
         _buy(alice, 1_000e18); // 20 BUSD
         assertEq(busd.balanceOf(foundation), 14e18);
-        assertEq(busd.balanceOf(devFund), 6e18);
+        assertEq(busd.balanceOf(operating), 6e18);
         assertEq(busd.balanceOf(buyback), 0);
 
         vm.startPrank(owner);
@@ -606,7 +606,7 @@ contract PlantswapFixedPriceSaleTest is Test {
         vm.stopPrank();
         assertEq(usdc6.balanceOf(foundation), 9e6);
         assertEq(usdc6.balanceOf(buyback), 9e6);
-        assertEq(usdc6.balanceOf(devFund), 2e6);
+        assertEq(usdc6.balanceOf(operating), 2e6);
         assertEq(plant.balanceOf(alice), 1_000e18);
     }
 
@@ -742,7 +742,7 @@ contract PlantswapFixedPriceSaleTest is Test {
         Sale.Payee[] memory p = new Sale.Payee[](3);
         p[0] = Sale.Payee(foundation, uint16(10_000 - bpsA - bpsB));
         p[1] = Sale.Payee(buyback, bpsA);
-        p[2] = Sale.Payee(devFund, bpsB);
+        p[2] = Sale.Payee(operating, bpsB);
         vm.prank(owner);
         s.setPayees(p);
 
@@ -756,7 +756,7 @@ contract PlantswapFixedPriceSaleTest is Test {
 
         assertEq(_received(busd), cost, "payees get exactly the cost");
         assertEq(busd.balanceOf(buyback), (cost * bpsA) / 10_000);
-        assertEq(busd.balanceOf(devFund), (cost * bpsB) / 10_000);
+        assertEq(busd.balanceOf(operating), (cost * bpsB) / 10_000);
         assertEq(aliceBefore - busd.balanceOf(alice), cost);
         assertEq(plant.balanceOf(address(s)), STOCK - amount);
         assertEq(s.tokensRemaining() + s.totalSold(), STOCK);

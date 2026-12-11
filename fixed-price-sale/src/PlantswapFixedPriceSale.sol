@@ -15,7 +15,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
  * @notice Sells tokens the PlantSwap foundation collects (its share of pool rewards) at a fixed USD price set by the
  * owner, instead of selling them into the liquidity pools. Buyers get zero slippage and, usually, a discount.
  * Buyers pay with any accepted USD stablecoin (e.g. BUSD, USDT, USDC). Each payment is split between payees
- * (e.g. 45% foundation, 45% buy-back-and-burn wallet, 10% dev fund) in the same transaction.
+ * (e.g. 45% foundation, 45% buy-back-and-burn wallet, 10% operating expenses) in the same transaction.
  *
  * @dev Design notes:
  * - `price` is in USD with 18 decimals per 1 whole sale token. Every accepted stablecoin counts as exactly 1 USD.
