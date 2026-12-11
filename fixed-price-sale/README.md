@@ -1,8 +1,9 @@
 # PlantSwap foundation fixed price sale
 
 `src/PlantswapFixedPriceSale.sol` sells the tokens the foundation collects from its share of pool rewards (PLANT) at
-a fixed price in a stablecoin (BUSD), instead of selling them into the liquidity pools. Buyers get zero slippage and
-usually a discount, and the pools see no sell pressure. The frontend is the `/foundation/buy` page of `plantswap-app`.
+a fixed USD price, paid in stablecoins (BUSD, USDT, USDC), instead of selling them into the liquidity pools. Buyers get
+zero slippage and usually a discount, and the pools see no sell pressure. Proceeds are split 45% foundation, 45% buy
+back and burn, 10% dev fund. The frontend is the `/foundation/buy` page of `plantswap-app`.
 
 Foundry project, separate from the legacy 0.6 contracts at the root of this repository.
 
@@ -14,16 +15,24 @@ forge test
 
 ## How it works
 
-- `buy(amount)` takes `quote(amount)` stablecoin from the buyer (they approve it first) and sends `amount` sale tokens.
-  The stablecoin goes straight to `paymentRecipient` (the treasury), so the contract never holds buyer funds.
-- `quote(amount) = ceil(amount * price / 1e18)`: rounded up, the foundation is never short-changed.
-- `price` is in payment token base units per 1 whole sale token. BUSD has 18 decimals, so 0.02 BUSD = `20000000000000000`.
-  For a 6-decimal stablecoin, 0.02 = `20000`. Always read the payment token decimals, never assume 18.
-- `buyWithMaxCost(amount, maxCost)` is the same as `buy` with an explicit cost limit.
-- `saleOpen()` is false when paused, outside the sale window, or sold out.
-- The sale token must have 18 decimals. Fee-on-transfer tokens are rejected (balance checks revert).
-- One payment token per contract; the token addresses are immutable. For a second stablecoin, deploy a second sale.
-- No oracle: the price is whatever the owner sets.
+- **Price**: `price` is in USD with 18 decimals per 1 whole PLANT (0.02 USD = `20000000000000000`). Every accepted
+  stablecoin counts as exactly 1 USD. There is no oracle, by design.
+- **Stablecoins**: buyers pay with any accepted stablecoin (BUSD, USDT and USDC on BSC; all three have 18
+  decimals there). `paymentTokens()` lists them with their on/off status. `buy(amount)` and `quote(amount)` use
+  the default one (`paymentToken()`, the first listed at deploy). `buyWith(token, amount, maxCost)` and
+  `quoteIn(token, amount)` take any accepted one. Payment tokens with 0 to 18 decimals are supported.
+- **Payment split**: each payment is split between the payees in the same transaction (`payees()`):
+
+  | Payee | Share | Purpose |
+  | --- | --- | --- |
+  | Foundation | 45% | foundation treasury (also gets the rounding remainder, at most a few wei) |
+  | Buy back and burn wallet | 45% | buys PLANT at market price and burns it |
+  | Dev fund | 10% | development fund |
+
+  The contract never keeps stablecoins: the payment is pulled from the buyer and paid out in the same transaction.
+- `quote` rounds up, so the foundation is never short-changed.
+- `saleOpen()` is false when paused, outside the sale window, sold out, or when the default stablecoin is disabled.
+- The sale token must have 18 decimals and is immutable. Fee-on-transfer tokens are rejected (balance checks revert).
 
 ### Limits (all `0` = off)
 
@@ -50,10 +59,14 @@ The owner is the foundation multisig. Every call below is a multisig transaction
 1. **Top up**: transfer PLANT to the sale contract address. That is all: `tokensRemaining()` is its balance
    (limited by `saleCap` if set). No approval or function call needed.
 2. **Open / close**: the contract is deployed paused. `unpause()` opens it, `pause()` closes it.
-3. **Set the price**: `setPrice(newPrice)` in BUSD wei per PLANT. Check the result with `quote(1e18)`.
+3. **Set the price**: `setPrice(newPrice)` in USD with 18 decimals per PLANT (0.0087 USD = `8700000000000000`). Check it with `quote(1e18)`.
 4. **Take tokens back**: `withdrawUnsold(to, amount)`.
-5. **Change the treasury**: `setPaymentRecipient(addr)`.
-6. **Tokens sent here by mistake**: `rescueTokens(token, to, amount)` (not for PLANT, use `withdrawUnsold`).
+5. **Change where payments go**: `setPayees([(foundation, 4500), (buyback, 4500), (devFund, 1000)])`, shares in bps
+   summing to 10 000, at most 5 payees. Only affects future purchases.
+6. **Stablecoins**: `addPaymentToken(token)` (only 1 USD stablecoins without transfer fees, at most 10 ever),
+   `setPaymentTokenEnabled(token, false)` to stop one (e.g. it depegs: until then buyers can pay with the cheaper
+   coin), `setDefaultPaymentToken(token)` for the one used by `buy` / `quote`.
+7. **Tokens sent here by mistake**: `rescueTokens(token, to, amount)` (not for PLANT, use `withdrawUnsold`).
 
 `renounceOwnership` is disabled. Ownership moves in two steps: `transferOwnership(new)` then `acceptOwnership()` from the new owner.
 
@@ -69,18 +82,49 @@ The owner is the foundation multisig. Every call below is a multisig transaction
 
 ## Deploy
 
-The deployer only pays gas: it sets the multisig as owner directly.
+### 1. Testnet rehearsal (BSC testnet, 97)
+
+PLANT and the stablecoins have no testnet deployment, so `script/testnet/DeployTestnetSale.s.sol` deploys faucet
+tokens (tPLANT, tBUSD, tUSDT, tUSDC; anyone can call `mint(to, amount)` for up to 10 000 per call), deploys the
+sale with the deployer as owner (price increase cooldown 10 minutes, to rehearse), funds it with 1 000 000 tPLANT
+and opens it.
 
 ```sh
 export BSC_TESTNET_RPC_URL=https://data-seed-prebsc-1-s1.bnbchain.org:8545 BSCSCAN_API_KEY=...
-SALE_TOKEN=0x... PAYMENT_TOKEN=0x... OWNER=0x... PAYMENT_RECIPIENT=0x... PRICE=20000000000000000 \
-  forge script script/DeployFixedPriceSale.s.sol --rpc-url bsc_testnet --account deployer --broadcast --verify
+forge script script/testnet/DeployTestnetSale.s.sol --rpc-url bsc_testnet --account <keystore> --broadcast --verify
 ```
 
-Use `--rpc-url bsc` for mainnet. Then set the address in `plantswap-app` `src/config/constants/contracts.ts`
-(`plantswapFixedPriceSale`, chain 56 or 97). The ABI is exported to `../abi/plantswapFixedPriceSale.json`.
+Then:
+1. Set the sale address for chain 97 in `plantswap-app` `src/config/constants/contracts.ts` (`plantswapFixedPriceSale`).
+2. Mint test stablecoins to a test wallet from BscScan (`mint` on tBUSD / tUSDT / tUSDC).
+3. On `/foundation/buy` (testnet): check price, remaining, cost and discount display, approve + buy, the 45/45/10 split
+   on BscScan, the per-purchase / per-wallet errors, pause and unpause, a price change, sold out (`withdrawUnsold`).
+4. Rehearse the multisig flow: `transferOwnership(multisig)` then `acceptOwnership()` from the multisig.
 
-## Mainnet addresses
+The market price is undefined on testnet (no PLANT pair there), so the discount line shows `-`.
+
+### 2. Mainnet (BSC, 56)
+
+The deployer only pays gas: it sets the multisig as owner directly. Simulate first (no `--broadcast`), then deploy:
+
+```sh
+export BSC_RPC_URL=https://bsc-dataseed.bnbchain.org BSCSCAN_API_KEY=...
+export SALE_TOKEN=0x58BA5Bd8872ec18BD360a9592149daed2fC57c69 \
+  PAYMENT_TOKENS=0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56,0x55d398326f99059fF775485246999027B3197955,0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d \
+  OWNER=<foundation multisig> FOUNDATION=<foundation treasury> BUYBACK=<buy back and burn wallet> DEV_FUND=<dev fund> \
+  PRICE=<USD 1e18 per PLANT> MIN_PRICE=<floor>
+forge script script/DeployFixedPriceSale.s.sol --rpc-url bsc                                      # simulate
+forge script script/DeployFixedPriceSale.s.sol --rpc-url bsc --account <keystore> --broadcast --verify
+```
+
+Payment tokens above: BUSD, USDT (BSC-USD), USDC (Binance-Peg); the first is the default. Candidate payees from the
+contracts README: buy back and burn `0xE5EA440fF25472B09BA31371BF154ed05f1d0182`, dev fund
+`0xcab64A8d400FD7d9F563292E6135285FD9E54980`; confirm them and the foundation treasury before deploying.
+
+After deploy: the multisig sends PLANT to the sale and calls `unpause()`; set the address for chain 56 in
+`plantswap-app`. The ABI is exported to `../abi/plantswapFixedPriceSale.json`.
+
+## Addresses
 
 | Network | Address |
 | --- | --- |

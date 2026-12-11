@@ -3,40 +3,50 @@ pragma solidity 0.8.28;
 
 import {Script, console2} from "forge-std/Script.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {PlantswapFixedPriceSale} from "../src/PlantswapFixedPriceSale.sol";
+import {PlantswapFixedPriceSale as Sale} from "../src/PlantswapFixedPriceSale.sol";
 
 /**
- * Deploys PlantswapFixedPriceSale. The sale starts paused: fund it with sale tokens, then call unpause().
+ * Deploys PlantswapFixedPriceSale for real tokens (BSC mainnet). The sale starts paused: the owner funds it with
+ * sale tokens, then calls unpause().
  *
  * Environment:
- *   SALE_TOKEN            token to sell (PLANT, 18 decimals)
- *   PAYMENT_TOKEN         stablecoin received (BUSD)
- *   OWNER                 admin, the foundation multisig (it must call acceptOwnership only if ownership is moved later)
- *   PAYMENT_RECIPIENT     treasury receiving the stablecoin
- *   PRICE                 payment token base units per 1 whole sale token (e.g. 0.02 BUSD = 20000000000000000)
- *   MIN_PRICE             optional price floor, default 0
- *   MAX_PRICE_INCREASE_BPS optional, default 2000 (+20% per setPrice call)
- *   PRICE_INCREASE_COOLDOWN optional seconds between price increases, default 86400 (1 day)
+ *   SALE_TOKEN               token to sell (PLANT, 18 decimals)
+ *   PAYMENT_TOKENS           comma-separated stablecoins, the first is the default (BUSD,USDT,USDC)
+ *   OWNER                    admin, the foundation multisig
+ *   FOUNDATION, BUYBACK, DEV_FUND   payees, split 45% / 45% / 10% (FOUNDATION_BPS, BUYBACK_BPS, DEV_FUND_BPS)
+ *   PRICE                    USD with 18 decimals per 1 PLANT (0.02 USD = 20000000000000000)
+ *   MIN_PRICE                optional price floor, default 0
+ *   MAX_PRICE_INCREASE_BPS   optional, default 2000 (+20% per setPrice call)
+ *   PRICE_INCREASE_COOLDOWN  optional seconds between price increases, default 86400 (1 day)
  *
- * forge script script/DeployFixedPriceSale.s.sol --rpc-url bsc_testnet --account deployer --broadcast --verify
+ * forge script script/DeployFixedPriceSale.s.sol --rpc-url bsc --account <keystore> --broadcast --verify
  */
 contract DeployFixedPriceSale is Script {
-    function run() external returns (PlantswapFixedPriceSale sale) {
-        IERC20 saleToken = IERC20(vm.envAddress("SALE_TOKEN"));
-        IERC20 paymentToken = IERC20(vm.envAddress("PAYMENT_TOKEN"));
-        address owner = vm.envAddress("OWNER");
-        address recipient = vm.envAddress("PAYMENT_RECIPIENT");
-        uint256 price = vm.envUint("PRICE");
-        uint256 minPrice = vm.envOr("MIN_PRICE", uint256(0));
-        uint256 maxIncreaseBps = vm.envOr("MAX_PRICE_INCREASE_BPS", uint256(2_000));
-        uint256 cooldown = vm.envOr("PRICE_INCREASE_COOLDOWN", uint256(1 days));
-
+    function run() external returns (Sale sale) {
+        Sale.Config memory config = configFromEnv();
         vm.startBroadcast();
-        sale = new PlantswapFixedPriceSale(
-            saleToken, paymentToken, owner, recipient, price, minPrice, maxIncreaseBps, cooldown
-        );
+        sale = new Sale(config);
         vm.stopBroadcast();
-
         console2.log("PlantswapFixedPriceSale:", address(sale));
+    }
+
+    function configFromEnv() public view returns (Sale.Config memory c) {
+        c.saleToken = IERC20(vm.envAddress("SALE_TOKEN"));
+        c.owner = vm.envAddress("OWNER");
+        c.price = vm.envUint("PRICE");
+        c.minPrice = vm.envOr("MIN_PRICE", uint256(0));
+        c.maxPriceIncreaseBps = vm.envOr("MAX_PRICE_INCREASE_BPS", uint256(2_000));
+        c.priceIncreaseCooldown = vm.envOr("PRICE_INCREASE_COOLDOWN", uint256(1 days));
+
+        address[] memory tokens = vm.envAddress("PAYMENT_TOKENS", ",");
+        c.paymentTokens = new IERC20[](tokens.length);
+        for (uint256 i; i < tokens.length; ++i) {
+            c.paymentTokens[i] = IERC20(tokens[i]);
+        }
+
+        c.payees = new Sale.Payee[](3);
+        c.payees[0] = Sale.Payee(vm.envAddress("FOUNDATION"), uint16(vm.envOr("FOUNDATION_BPS", uint256(4_500))));
+        c.payees[1] = Sale.Payee(vm.envAddress("BUYBACK"), uint16(vm.envOr("BUYBACK_BPS", uint256(4_500))));
+        c.payees[2] = Sale.Payee(vm.envAddress("DEV_FUND"), uint16(vm.envOr("DEV_FUND_BPS", uint256(1_000))));
     }
 }

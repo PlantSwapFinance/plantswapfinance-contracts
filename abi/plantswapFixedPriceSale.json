@@ -3,44 +3,63 @@
     "type": "constructor",
     "inputs": [
       {
-        "name": "saleToken_",
-        "type": "address",
-        "internalType": "contract IERC20"
-      },
-      {
-        "name": "paymentToken_",
-        "type": "address",
-        "internalType": "contract IERC20"
-      },
-      {
-        "name": "owner_",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "paymentRecipient_",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "price_",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "minPrice_",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "maxPriceIncreaseBps_",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "priceIncreaseCooldown_",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "config",
+        "type": "tuple",
+        "internalType": "struct PlantswapFixedPriceSale.Config",
+        "components": [
+          {
+            "name": "saleToken",
+            "type": "address",
+            "internalType": "contract IERC20"
+          },
+          {
+            "name": "owner",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "price",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "minPrice",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxPriceIncreaseBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "priceIncreaseCooldown",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "paymentTokens",
+            "type": "address[]",
+            "internalType": "contract IERC20[]"
+          },
+          {
+            "name": "payees",
+            "type": "tuple[]",
+            "internalType": "struct PlantswapFixedPriceSale.Payee[]",
+            "components": [
+              {
+                "name": "account",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "bps",
+                "type": "uint16",
+                "internalType": "uint16"
+              }
+            ]
+          }
+        ]
       }
     ],
     "stateMutability": "nonpayable"
@@ -48,6 +67,32 @@
   {
     "type": "function",
     "name": "BPS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "MAX_PAYEES",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "MAX_PAYMENT_TOKENS",
     "inputs": [],
     "outputs": [
       {
@@ -80,6 +125,19 @@
   },
   {
     "type": "function",
+    "name": "addPaymentToken",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "contract IERC20"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "buy",
     "inputs": [
       {
@@ -93,8 +151,13 @@
   },
   {
     "type": "function",
-    "name": "buyWithMaxCost",
+    "name": "buyWith",
     "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "contract IERC20"
+      },
       {
         "name": "tokenAmount",
         "type": "uint256",
@@ -222,13 +285,18 @@
   },
   {
     "type": "function",
-    "name": "paymentRecipient",
+    "name": "payees",
     "inputs": [],
     "outputs": [
       {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
+        "name": "accounts",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "bps",
+        "type": "uint16[]",
+        "internalType": "uint16[]"
       }
     ],
     "stateMutability": "view"
@@ -242,6 +310,53 @@
         "name": "",
         "type": "address",
         "internalType": "contract IERC20"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "paymentTokenInfo",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "contract IERC20"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "listed",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "enabled",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "decimals",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "paymentTokens",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "tokens",
+        "type": "address[]",
+        "internalType": "contract IERC20[]"
+      },
+      {
+        "name": "enabled",
+        "type": "bool[]",
+        "internalType": "bool[]"
       }
     ],
     "stateMutability": "view"
@@ -308,6 +423,30 @@
     "type": "function",
     "name": "quote",
     "inputs": [
+      {
+        "name": "tokenAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "quoteIn",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "contract IERC20"
+      },
       {
         "name": "tokenAmount",
         "type": "uint256",
@@ -413,6 +552,19 @@
   },
   {
     "type": "function",
+    "name": "setDefaultPaymentToken",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "contract IERC20"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "setMaxPerPurchase",
     "inputs": [
       {
@@ -452,12 +604,42 @@
   },
   {
     "type": "function",
-    "name": "setPaymentRecipient",
+    "name": "setPayees",
     "inputs": [
       {
-        "name": "newRecipient",
+        "name": "newPayees",
+        "type": "tuple[]",
+        "internalType": "struct PlantswapFixedPriceSale.Payee[]",
+        "components": [
+          {
+            "name": "account",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "bps",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setPaymentTokenEnabled",
+    "inputs": [
+      {
+        "name": "token",
         "type": "address",
-        "internalType": "address"
+        "internalType": "contract IERC20"
+      },
+      {
+        "name": "enabled",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "outputs": [],
@@ -586,6 +768,19 @@
   },
   {
     "type": "event",
+    "name": "DefaultPaymentTokenUpdated",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "MaxPerPurchaseUpdated",
     "inputs": [
       {
@@ -676,13 +871,57 @@
   },
   {
     "type": "event",
-    "name": "PaymentRecipientUpdated",
+    "name": "PayeesUpdated",
     "inputs": [
       {
-        "name": "paymentRecipient",
+        "name": "accounts",
+        "type": "address[]",
+        "indexed": false,
+        "internalType": "address[]"
+      },
+      {
+        "name": "bps",
+        "type": "uint16[]",
+        "indexed": false,
+        "internalType": "uint16[]"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PaymentTokenAdded",
+    "inputs": [
+      {
+        "name": "token",
         "type": "address",
         "indexed": true,
         "internalType": "address"
+      },
+      {
+        "name": "decimals",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "uint8"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PaymentTokenEnabled",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "enabled",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
       }
     ],
     "anonymous": false
@@ -712,6 +951,12 @@
     "inputs": [
       {
         "name": "buyer",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "paymentToken",
         "type": "address",
         "indexed": true,
         "internalType": "address"
@@ -896,6 +1141,22 @@
   },
   {
     "type": "error",
+    "name": "InvalidPayees",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "InvalidPaymentToken",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "InvalidPrice",
     "inputs": []
   },
@@ -921,6 +1182,28 @@
     "inputs": [
       {
         "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PaymentTokenAlreadyListed",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PaymentTokenNotAccepted",
+    "inputs": [
+      {
+        "name": "token",
         "type": "address",
         "internalType": "address"
       }
@@ -997,7 +1280,7 @@
   },
   {
     "type": "error",
-    "name": "SameToken",
+    "name": "TooManyPaymentTokens",
     "inputs": []
   },
   {
