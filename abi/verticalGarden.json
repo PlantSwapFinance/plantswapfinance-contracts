@@ -399,6 +399,11 @@
 				"type": "uint16"
 			},
 			{
+				"internalType": "uint16",
+				"name": "_rewardCutSplitTreasury",
+				"type": "uint16"
+			},
+			{
 				"internalType": "address",
 				"name": "_developmentFundAdddress",
 				"type": "address"
@@ -406,6 +411,11 @@
 			{
 				"internalType": "address",
 				"name": "_buyPlantAndBurnAdddress",
+				"type": "address"
+			},
+			{
+				"internalType": "address",
+				"name": "_treasuryAdddress",
 				"type": "address"
 			},
 			{
@@ -590,6 +600,19 @@
 	{
 		"inputs": [],
 		"name": "buyPlantAndBurnAdddress",
+		"outputs": [
+			{
+				"internalType": "address",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "treasuryAdddress",
 		"outputs": [
 			{
 				"internalType": "address",

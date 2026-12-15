@@ -32,10 +32,12 @@ contract VerticalGarden is ERC20, ReentrancyGuard {
     uint16 public verticalGardenMasterGardenerPid = 1;              // The pid of the MasterGardener pool for gStakedToken
     uint16 depositFee = 100; // 1%                                  // Deposit Fee 1/10000 || 1 = 0.01%, 100 = 1%, min: 0, max: 2000 = 20%
     uint16 rewardCut = 1500; // 15%                                 // Reward Cut 1/10000 || 1 = 0.01%, 100 = 1%, min: 0, max: 2500 = 25%
-    uint16 rewardCutSplitDevelopmentFund = 50; // 50%               // Reward Cut Split Development Fund 1/100 || 1 = 1%, 100 = 100%, min: 0, max: 100 = 100% (If both value are 0, this will get 100%)
-    uint16 rewardCutSplitBuyPlantAndBurn = 50; // 50%               // Reward Cut Split Buy Plant And Burn 1/100 || 1 = 1%, 100 = 100%, min: 0, max: 100 = 100%
+    uint16 rewardCutSplitDevelopmentFund = 45; // 45%               // Reward Cut Split Development Fund (trees) 1/100 || 1 = 1%, 100 = 100%, min: 0, max: 100 = 100% (If all split values are 0, the reward cut is not sent anywhere)
+    uint16 rewardCutSplitBuyPlantAndBurn = 45; // 45%               // Reward Cut Split Buy Plant And Burn 1/100 || 1 = 1%, 100 = 100%, min: 0, max: 100 = 100%
+    uint16 rewardCutSplitTreasury = 10; // 10%                     // Reward Cut Split Treasury (operating expenses) 1/100 || 1 = 1%, 100 = 100%, min: 0, max: 100 = 100%
     address public developmentFundAdddress = 0xcab64A8d400FD7d9F563292E6135285FD9E54980;    // Development Fund Address.
     address public buyPlantAndBurnAdddress = 0xE5EA440fF25472B09BA31371BF154ed05f1d0182;    // Buy Plant And Burn Address.
+    address public treasuryAdddress = 0x48Ed3104659C4ae85Ca655Bb37B1E6737ADc67B3;            // Treasury Address (operating expenses).
     address public depositFeeAddress = 0xcab64A8d400FD7d9F563292E6135285FD9E54980;          // Deposit Fee address
     address public devAddress;                                                              // Dev address for maintenance
 
@@ -110,13 +112,20 @@ contract VerticalGarden is ERC20, ReentrancyGuard {
                     if(rewardCut > 2500) { rewardCut = 2500; } // Limit at 25%
                     rewardCutToTake = ((rewardTokenGained * rewardCut) / (10000));
                     rewardTokenGained -= uint256(rewardCutToTake);
-                    if(rewardCutSplitBuyPlantAndBurn > 0) {
-                        uint256 rewardTokenToBuyPlantAndBurn = ((rewardCutToTake * rewardCutSplitBuyPlantAndBurn) / (rewardCutSplitBuyPlantAndBurn + rewardCutSplitDevelopmentFund));
-                        require(rewardToken.transferFrom(address(this), address(buyPlantAndBurnAdddress), rewardTokenToBuyPlantAndBurn), "Error with StakedToken Approval to BuyPlantAndBurn");
-                    }
-                    if(rewardCutSplitDevelopmentFund > 0) {
-                        uint256 rewardTokenToDevelopmentFund = ((rewardCutToTake * rewardCutSplitDevelopmentFund) / (rewardCutSplitBuyPlantAndBurn + rewardCutSplitDevelopmentFund));
-                        require(rewardToken.transferFrom(address(this), address(developmentFundAdddress), rewardTokenToDevelopmentFund), "Error with StakedToken Transfer to DevelopmentFund");
+                    uint256 rewardCutSplitTotal = rewardCutSplitBuyPlantAndBurn + rewardCutSplitDevelopmentFund + rewardCutSplitTreasury;
+                    if(rewardCutSplitTotal > 0) {
+                        if(rewardCutSplitBuyPlantAndBurn > 0) {
+                            uint256 rewardTokenToBuyPlantAndBurn = ((rewardCutToTake * rewardCutSplitBuyPlantAndBurn) / rewardCutSplitTotal);
+                            require(rewardToken.transferFrom(address(this), address(buyPlantAndBurnAdddress), rewardTokenToBuyPlantAndBurn), "Error with StakedToken Approval to BuyPlantAndBurn");
+                        }
+                        if(rewardCutSplitDevelopmentFund > 0) {
+                            uint256 rewardTokenToDevelopmentFund = ((rewardCutToTake * rewardCutSplitDevelopmentFund) / rewardCutSplitTotal);
+                            require(rewardToken.transferFrom(address(this), address(developmentFundAdddress), rewardTokenToDevelopmentFund), "Error with StakedToken Transfer to DevelopmentFund");
+                        }
+                        if(rewardCutSplitTreasury > 0) {
+                            uint256 rewardTokenToTreasury = ((rewardCutToTake * rewardCutSplitTreasury) / rewardCutSplitTotal);
+                            require(rewardToken.transferFrom(address(this), address(treasuryAdddress), rewardTokenToTreasury), "Error with StakedToken Transfer to Treasury");
+                        }
                     }
                 }
                 totalPendingRewardTokenToSplit += uint256(rewardTokenGained);
@@ -545,9 +554,11 @@ contract VerticalGarden is ERC20, ReentrancyGuard {
         uint16 _depositFee, 
         uint16 _rewardCut, 
         uint16 _rewardCutSplitDevelopmentFund, 
-        uint16 _rewardCutSplitBuyPlantAndBurn, 
-        address _developmentFundAdddress, 
-        address _buyPlantAndBurnAdddress, 
+        uint16 _rewardCutSplitBuyPlantAndBurn,
+        uint16 _rewardCutSplitTreasury,
+        address _developmentFundAdddress,
+        address _buyPlantAndBurnAdddress,
+        address _treasuryAdddress,
         address _depositFeeAddress) external {
         require(msg.sender == devAddress, "You need to be a dev to setVerticalGarden()");
         depositActive = _depositActive;
@@ -555,8 +566,10 @@ contract VerticalGarden is ERC20, ReentrancyGuard {
         rewardCut = _rewardCut;
         rewardCutSplitDevelopmentFund = _rewardCutSplitDevelopmentFund;
         rewardCutSplitBuyPlantAndBurn = _rewardCutSplitBuyPlantAndBurn;
+        rewardCutSplitTreasury = _rewardCutSplitTreasury;
         developmentFundAdddress = _developmentFundAdddress;
         buyPlantAndBurnAdddress = _buyPlantAndBurnAdddress;
+        treasuryAdddress = _treasuryAdddress;
         depositFeeAddress = _depositFeeAddress;
     }
 
