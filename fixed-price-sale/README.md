@@ -126,5 +126,5 @@ After deploy: the owner wallet sends PLANT to the sale and calls `unpause()`; se
 
 | Network | Address |
 | --- | --- |
-| BSC (56) | not deployed yet |
+| BSC (56) | [`0xF766fC6EA3d2811abbcCd8dc1a31f808a278D5fb`](https://bscscan.com/address/0xF766fC6EA3d2811abbcCd8dc1a31f808a278D5fb) (source verified on [Sourcify](https://repo.sourcify.dev/56/0xF766fC6EA3d2811abbcCd8dc1a31f808a278D5fb)), deployed at block 139507888 with price 0.0084 USD and floor 0.0075 USD |
 | BSC testnet (97) | not deployed yet |
