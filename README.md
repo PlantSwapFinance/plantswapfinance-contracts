@@ -1,6 +1,12 @@
 # 🌱 PlantSwap Token and Farming Smart Contract
 
-https://plantswap.finance. Feel free to read the code. More details coming soon.
+The Solidity contracts of [PlantSwap](https://plantswap.finance), a DeFi app on BNB Smart Chain: the PLANT token (BEP-20), the farms and gardens that pay PLANT to stakers, the vertical gardens, the NFTs and the fixed price sale.
+
+- [Contract addresses and what each one does](https://plantswap.finance/documentation/contracts)
+- [Developer reference](https://plantswap.finance/documentation/developers): read farms and stakes from code, pool IDs, prefilled swap links
+- [PLANT token facts](https://plantswap.finance/plant-token)
+- [Risks and owner powers](https://plantswap.finance/documentation/defi-risks)
+- [Source of the web app](https://github.com/PlantSwapFinance/plantswap-app)
 
 ## Deployed Contracts / Hash
 
