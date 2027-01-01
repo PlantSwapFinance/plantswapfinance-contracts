@@ -1,0 +1,26 @@
+name: fixed-term-garden
+
+on:
+  pull_request:
+    paths: ["fixed-term-garden/**", ".github/workflows/fixed-term-garden.yml"]
+  push:
+    branches: [main]
+    paths: ["fixed-term-garden/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fixed-term-garden
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+      - run: forge fmt --check
+      - run: forge build --sizes
+      - run: forge test -vvv

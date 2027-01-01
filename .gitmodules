@@ -4,3 +4,9 @@
 [submodule "fixed-price-sale/lib/openzeppelin-contracts"]
 	path = fixed-price-sale/lib/openzeppelin-contracts
 	url = https://github.com/OpenZeppelin/openzeppelin-contracts
+[submodule "fixed-term-garden/lib/forge-std"]
+	path = fixed-term-garden/lib/forge-std
+	url = https://github.com/foundry-rs/forge-std
+[submodule "fixed-term-garden/lib/openzeppelin-contracts"]
+	path = fixed-term-garden/lib/openzeppelin-contracts
+	url = https://github.com/OpenZeppelin/openzeppelin-contracts
