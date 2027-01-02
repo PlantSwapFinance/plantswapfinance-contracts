@@ -52,6 +52,13 @@ Sells the PLANT the foundation collects at a fixed USD price, paid in stablecoin
 - PlantswapFixedPriceSale 0xF766fC6EA3d2811abbcCd8dc1a31f808a278D5fb
     https://bscscan.com/address/0xF766fC6EA3d2811abbcCd8dc1a31f808a278D5fb
 
+### Fixed Term Gardens
+
+Lock PLANT for 6 months, 1 year or 3 years and earn PLANT. One contract per term, each one its own MasterGardener pool.
+Source, tests and launch steps in [fixed-term-garden/](fixed-term-garden/README.md).
+
+- Not deployed yet
+
 ### VerticalGarden (Beta)
 - Vertical Garden Beta 1.0 Stake:Cake Earn:Cake+Plant 0xBCb7b63B90459D536200Eb73f5b4D746da52A411 (public beta)
 - Vertical Garden Beta 1.0 Stake:Cake Earn:Oddz+Plant 0x32121B2a1eD671dd0F1FC28Fffb5F1500b08A327 (public beta)
